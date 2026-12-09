@@ -12,7 +12,6 @@ from dotenv import load_dotenv
 sys.path.append(str(Path(__file__).resolve().parent))
 from common_utils import rotate_backups
 
-
 # Extension each bw export format actually produces (encrypted_json is still JSON).
 EXPECTED_EXTENSIONS = {
     "json": ".json",
@@ -20,8 +19,6 @@ EXPECTED_EXTENSIONS = {
     "csv": ".csv",
     "zip": ".zip",
 }
-
-
 KNOWN_EXTENSIONS = set(EXPECTED_EXTENSIONS.values())
 
 
