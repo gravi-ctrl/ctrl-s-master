@@ -13,6 +13,18 @@ sys.path.append(str(Path(__file__).resolve().parent))
 from common_utils import rotate_backups
 
 
+# Extension each bw export format actually produces (encrypted_json is still JSON).
+EXPECTED_EXTENSIONS = {
+    "json": ".json",
+    "encrypted_json": ".json",
+    "csv": ".csv",
+    "zip": ".zip",
+}
+
+
+KNOWN_EXTENSIONS = set(EXPECTED_EXTENSIONS.values())
+
+
 def load_master_env():
     root_path_str = os.getenv("AUTOMATION_ROOT")
     if root_path_str:
@@ -30,7 +42,7 @@ def load_master_env():
         print(f"[INFO] No .env file on disk at {env_path}. Relying on existing environment variables.")
         return root_path
 
-def determine_output_path(root_path: Path, vault_type: str):
+def determine_output_path(root_path: Path, vault_type: str, export_format: str):
     prefix = f"BW_{vault_type.upper()}_"
 
     vaults_dir_override = os.getenv("DRY_RUN_VAULTS_DIR")
@@ -42,10 +54,15 @@ def determine_output_path(root_path: Path, vault_type: str):
     output_dir = vaults_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    base_filename, ext = os.path.splitext(os.getenv(f"{prefix}OUTPUT_FILENAME"))
+    # OUTPUT_FILENAME is a base name; the extension comes from the export format.
+    # A trailing known extension (.json/.csv/.zip) is stripped so old configs keep working.
+    raw_name = os.getenv(f"{prefix}OUTPUT_FILENAME")
+    stem, given_ext = os.path.splitext(raw_name)
+    base_filename = stem if given_ext.lower() in KNOWN_EXTENSIONS else raw_name
+    ext = EXPECTED_EXTENSIONS[export_format]
 
     serial_number = 1
-    glob_pattern = f"*-{base_filename}_*.json"
+    glob_pattern = f"*-{base_filename}_*{ext}"
     existing_files =[f.name for f in output_dir.glob(glob_pattern)]
     if existing_files:
         serials = [int(f.split('-')[0]) for f in existing_files if f.split('-')[0].isdigit()]
@@ -63,11 +80,17 @@ def get_config(vault_type: str, root_path: Path):
     if not client_id_uuid:
         return None
 
+    export_format = os.getenv(f"{prefix}EXPORT_FORMAT", "json").strip().lower()
+    password_var = f"BITWARDEN_{vault_type.upper()}_PASSWORD"
+
     required_vars =[
         "BW_CLI_PATH", "BW_API_URL", "BW_IDENTITY_URL", "BW_ACCESS_TOKEN",
         "BW_STATE_FILE", f"{prefix}CLIENT_SECRET_UUID", f"{prefix}OUTPUT_FILENAME",
-        f"{prefix}MASTER_PASSWORD_UUID", f"BITWARDEN_{vault_type.upper()}_PASSWORD"
+        f"{prefix}MASTER_PASSWORD_UUID"
     ]
+    # Only encrypted_json can use an export password; require it there, nowhere else.
+    if export_format == "encrypted_json":
+        required_vars.append(password_var)
     missing_vars =[var for var in required_vars if not os.getenv(var)]
     if missing_vars:
         print(f"FATAL: The following required variables are not set in your .env file: {', '.join(missing_vars)}")
@@ -106,12 +129,25 @@ def get_config(vault_type: str, root_path: Path):
     config["client_id_uuid"] = client_id_uuid
     config["client_secret_uuid"] = os.getenv(f"{prefix}CLIENT_SECRET_UUID")
     config["master_password_uuid"] = os.getenv(f"{prefix}MASTER_PASSWORD_UUID")
-    config["export_format"] = os.getenv(f"{prefix}EXPORT_FORMAT", "json")
+    config["export_format"] = export_format
     config["is_organization"] = os.getenv(f"{prefix}IS_ORGANIZATION", "false").lower() == "true"
     config["organization_id"] = os.getenv(f"{prefix}ORGANIZATION_ID")
-    config["export_password"] = os.getenv(f"BITWARDEN_{vault_type.upper()}_PASSWORD")
+    config["export_password"] = os.getenv(password_var)
 
-    output_file_path, output_dir, glob_pattern = determine_output_path(root_path, vault_type)
+    if export_format not in EXPECTED_EXTENSIONS:
+        print(f"FATAL: Unknown {prefix}EXPORT_FORMAT '{export_format}'. "
+              f"Use one of: {', '.join(EXPECTED_EXTENSIONS)}.")
+        sys.exit(1)
+
+    if export_format != "encrypted_json":
+        print(f"WARN: Format '{export_format}' is NOT password-protected. "
+              f"The {vault_type.upper()} export will be PLAINTEXT on disk.")
+        if config["export_password"]:
+            print(f"WARN: {password_var} is set but ignored for format '{export_format}'.")
+            config["export_password"] = None
+
+
+    output_file_path, output_dir, glob_pattern = determine_output_path(root_path, vault_type, export_format)
     config["output_file"] = output_file_path
     config["output_dir"] = output_dir
     config["glob_pattern"] = glob_pattern
