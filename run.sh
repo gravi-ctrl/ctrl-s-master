@@ -20,8 +20,28 @@ BACKUP_DEST="/data/assets/syncthing/My_Shit"
 TODAY=$(date +%Y-%m-%d)
 BACKUP_FILENAME="ctrl_s_master_${TODAY}.hc"
 
+# Usage:  ./run.sh                      full run (all tasks, container backup, report)
+#         ./run.sh dry                  dry run of all tasks
+#         ./run.sh export-personal      one real task (no container backup, B2 or report)
+#         ./run.sh dry export-personal  dry run of one task
+PARTIAL=false
 if [ "$1" == "dry" ]; then
     MODE="DRY_RUN"
+    shift
+fi
+TASKS=("$@")
+if [ ${#TASKS[@]} -gt 0 ]; then
+    PARTIAL=true
+else
+    TASKS=("run-all")
+fi
+
+# Only a full, non-dry run backs up the container and sends the report.
+FULL_RUN=false
+[ "$MODE" == "NORMAL" ] && [ "$PARTIAL" == "false" ] && FULL_RUN=true
+
+# Dry and single-task runs print to the console instead of a log file.
+if [ "$FULL_RUN" == "false" ]; then
     LOG_FILE="/dev/stdout"
 fi
 
@@ -134,11 +154,9 @@ unset _VC_ENV_OK
 echo "Running Python Engine..." >> "$LOG_FILE"
 source "$PROJECT_DIR/venv/bin/activate"
 
-if [ "$MODE" == "DRY_RUN" ]; then
-    python3 "$PROJECT_DIR/src/master_automation.py" run-tasks run-all --dry-run >> "$LOG_FILE" 2>&1
-else
-    python3 "$PROJECT_DIR/src/master_automation.py" run-tasks run-all >> "$LOG_FILE" 2>&1
-fi
+ENGINE_ARGS=(run-tasks "${TASKS[@]}")
+[ "$MODE" == "DRY_RUN" ] && ENGINE_ARGS+=(--dry-run)
+python3 "$PROJECT_DIR/src/master_automation.py" "${ENGINE_ARGS[@]}" >> "$LOG_FILE" 2>&1
 PYTHON_EXIT_CODE=$?
 
 # --- 5. UNMOUNT ---
@@ -157,7 +175,7 @@ sudo veracrypt --text --non-interactive --dismount "$VC_CONTAINER" >> "$LOG_FILE
 # --- 6. BACKUP CONTAINER ---
 FINAL_EXIT_CODE=$PYTHON_EXIT_CODE
 
-if [ "$MODE" == "NORMAL" ]; then
+if [ "$FULL_RUN" == "true" ]; then
     if [ $PYTHON_EXIT_CODE -eq 0 ]; then
         echo "Starting Local Container Backup..." >> "$LOG_FILE"
         if [ -d "$BACKUP_DEST" ]; then
@@ -182,7 +200,7 @@ fi
 
 # --- 7. SEND REPORT ---
 # Env vars are still live in this shell — Python inherits them directly.
-if [ "$MODE" == "NORMAL" ]; then
+if [ "$FULL_RUN" == "true" ]; then
     if [ $FINAL_EXIT_CODE -eq 0 ]; then
         python3 "$PROJECT_DIR/src/master_automation.py" send-report success >> "$LOG_FILE" 2>&1
     else

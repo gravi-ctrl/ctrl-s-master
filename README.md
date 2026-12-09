@@ -442,36 +442,22 @@ The engine's tasks can be run by name, or all at once with `run-all`:
 
 The supervisors run `run-all`. The engine only gets its credentials from the supervisor, so to run one task by hand, the variables from `.env` must already be in your environment.
 
-#### Running a single task by hand (Linux)
+#### Running a single task by hand
 
-Run it from the project root, with the container mounted, the folders linked and `.env` loaded into your shell. Don't copy `.env` into the project folder: that puts every secret on the host disk, which is what the container is there to prevent.
+Pass the task name to the supervisor. It mounts the container, links the folders, loads `.env` into memory, runs only that task and cleans up, exactly like a full run:
 
 ```bash
-sudo -s                       # one root shell, so the loaded variables stay in it
-cd /path/to/ctrl_s_master
-
-# 1. Mount and link (what run.sh does)
-mkdir -p /mnt/secure_vaults
-veracrypt --text --pim=0 --keyfiles="" --protect-hidden=no ./vaults.hc /mnt/secure_vaults
-ln -sfn /mnt/secure_vaults/vaults vaults
-
-# 2. Load .env into this shell's memory
-set -a; source /mnt/secure_vaults/.env; set +a
-
-# 3. Run one task. --dry-run writes to a throwaway folder; drop it for a real export.
-venv/bin/python src/master_automation.py run-tasks export-personal --dry-run
-
-# 4. Clean up, in this order
-unlink vaults                 # removes the link only. Never `rm -r vaults/`, which would delete container data
-veracrypt --text --dismount ./vaults.hc
-exit
+sudo ./run.sh export-personal          # Linux
+run.bat export-personal                :: Windows
 ```
 
-* The subcommand is `run-tasks`, followed by one or more task names from the table above.
-* A task name that doesn't exist is silently ignored and the run still reports success, so check the output for `### Starting Task:`.
-* Without `--dry-run`, a task acts on the real container: a Bitwarden export adds a numbered file to `vaults/` and may rotate out the oldest one.
+* A single-task run is a real run. A Bitwarden export adds a numbered file to the container's `vaults/` and may rotate out the oldest one. Put `dry` first to rehearse it instead (see below).
+* It prints to the console instead of `_logs/`, and skips the container backup, the B2 upload and the report. The next full run covers those.
+* You can name several tasks: `sudo ./run.sh export-personal raindrop-personal`.
+* A task name that doesn't exist stops the run with the list of valid names.
 * Even a dry run updates `status.json` and `status_dashboard.md`.
-* The Bitwarden login state file is also inside `vaults/`, so the link has to exist even for a dry run.
+
+Don't copy `.env` into the project folder to run the engine directly. That puts every secret on the host disk, which is what the container is there to prevent.
 
 ---
 
@@ -484,17 +470,15 @@ A dry run rehearses the tasks without touching the real data or sending anything
 * No container backup, no B2 upload and no report happens.
 * It still contacts Bitwarden's API, so it exercises your real credentials.
 
-#### 🐧 Linux
 ```bash
-sudo ./run.sh dry
+sudo ./run.sh dry                      # Linux, all tasks
+sudo ./run.sh dry export-personal      # Linux, one task
 ```
-This still mounts the real container, because the secrets are in it.
-
-#### 🪟 Windows
-`run.bat` has no dry mode. You can run the engine directly, but it only sees credentials that are already in your environment. Without them every task reports as not configured and is skipped:
 ```cmd
-python src\master_automation.py run-tasks run-all --dry-run
+run.bat dry
+run.bat dry export-personal
 ```
+This still mounts the real container, because the secrets are in it. Output goes to the console.
 
 ---
 
