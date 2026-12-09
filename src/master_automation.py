@@ -813,6 +813,12 @@ def main():
             try: os.remove(FAILURE_LOG_FILE)
             except: pass
 
+        unknown = [n for n in args.task_names if n != 'run-all' and n not in all_tasks]
+        if unknown:
+            print(f"FATAL: Unknown task(s): {', '.join(unknown)}")
+            print(f"Valid tasks: run-all, {', '.join(all_tasks)}")
+            sys.exit(2)
+
         if args.dry_run:
             dry_run_dir = ROOT_DIR / "_dry_run_output"
             if dry_run_dir.exists(): shutil.rmtree(dry_run_dir)

@@ -2,6 +2,30 @@
 set PYTHONUTF8=1
 setlocal enabledelayedexpansion
 
+:: --- 0. ARGUMENTS ---
+::   run.bat                        full run (all tasks, container backup, report)
+::   run.bat dry                    dry run of all tasks
+::   run.bat export-personal        one real task (no container backup, B2 or report)
+::   run.bat dry export-personal    dry run of one task
+set "MODE=NORMAL"
+set "TASKS="
+set "INTERACTIVE=0"
+set "DRY_FLAG="
+if /i "%~1"=="dry" (
+    set "MODE=DRY_RUN"
+    set "DRY_FLAG=--dry-run"
+    shift
+)
+:parse_tasks
+if "%~1"=="" goto tasks_done
+set "TASKS=!TASKS! %~1"
+shift
+goto parse_tasks
+:tasks_done
+if defined TASKS set "INTERACTIVE=1"
+if not defined TASKS set "TASKS= run-all"
+if "!MODE!"=="DRY_RUN" set "INTERACTIVE=1"
+
 :: =================================================================
 ::               MASTER AUTOMATION SCRIPT (SUPERVISOR)
 :: =================================================================
@@ -129,7 +153,7 @@ call :delete_bw_state "%BW_STATE_FILE%"
 :: by the normal send-report flow which already has notification credentials.
 echo Running Python Engine... >> "%LOG_FILE%"
 (
-    "%PYTHON_EXE%" "%MASTER_SCRIPT%" run-tasks run-all
+    "%PYTHON_EXE%" "%MASTER_SCRIPT%" run-tasks!TASKS! !DRY_FLAG!
 ) >> "%LOG_FILE%" 2>&1
 set "PYTHON_EXIT_CODE=!errorlevel!"
 
@@ -147,7 +171,9 @@ for %%F in (%SECURE_FOLDERS%) do ( rmdir /q "%SCRIPT_DIR%%%F" 2>nul )
 
 :: --- 6. BACKUP CONTAINER ---
 set "FINAL_EXIT_CODE=!PYTHON_EXIT_CODE!"
-if !PYTHON_EXIT_CODE! equ 0 (
+if "!INTERACTIVE!"=="1" (
+    echo Skipping container backup - dry or single-task run. >> "%LOG_FILE%"
+) else if !PYTHON_EXIT_CODE! equ 0 (
     echo Starting Local Container Backup... >> "%LOG_FILE%"
     if exist "%BACKUP_DEST%\" (
         copy /y "%VC_CONTAINER%" "%BACKUP_DEST%\%BACKUP_FILENAME%" >> "%LOG_FILE%" 2>&1
@@ -174,7 +200,9 @@ if !PYTHON_EXIT_CODE! equ 0 (
 
 :: --- 7. SEND REPORT ---
 :: Env vars are still live in this process -- Python inherits them directly.
-if !FINAL_EXIT_CODE! equ 0 (
+if "!INTERACTIVE!"=="1" (
+    echo Skipping report - dry or single-task run. >> "%LOG_FILE%"
+) else if !FINAL_EXIT_CODE! equ 0 (
     "%PYTHON_EXE%" "%MASTER_SCRIPT%" send-report success >> "%LOG_FILE%" 2>&1
 ) else (
     "%PYTHON_EXE%" "%MASTER_SCRIPT%" send-report failure >> "%LOG_FILE%" 2>&1
@@ -185,6 +213,7 @@ echo.
 echo Automation run finished. Check log for details:
 echo %LOG_FILE%
 echo --- Finished at %date% %time% --- >> "%LOG_FILE%"
+if "!INTERACTIVE!"=="1" type "%LOG_FILE%"
 exit /b !FINAL_EXIT_CODE!
 
 
@@ -208,6 +237,7 @@ for %%F in (%SECURE_FOLDERS%) do ( rmdir /q "%SCRIPT_DIR%%%F" 2>nul )
 "%VERACRYPT_EXE%" /d %MOUNT_DRIVE% /q /s /f >> "%LOG_FILE%" 2>&1
 
 echo --- Failed at %date% %time% --- >> "%LOG_FILE%"
+if "!INTERACTIVE!"=="1" type "%LOG_FILE%"
 exit /b 1
 
 
