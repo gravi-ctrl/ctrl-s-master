@@ -296,8 +296,8 @@ In every variable name, `*` stands for `PERSONAL` or `WORK`. A vault whose `BW_*
 | `BW_API_URL`, `BW_IDENTITY_URL` | Your Bitwarden cloud endpoints. `.env.example` uses `https://vault.bitwarden.com/api` and `https://vault.bitwarden.com/identity` (EU accounts use `vault.bitwarden.eu`). |
 | `BW_STATE_FILE` | Where the Bitwarden SDK keeps its login state, relative to the project folder. `.env.example` points it into `vaults/`, so it stays inside the container. |
 | `BW_CLI_PATH` | `bw` to use the one on your `PATH`, or a path to a specific binary. |
-| `BW_*_OUTPUT_FILENAME` | Base name of the export, e.g. `bitwarden_personal.json`. Required. Files are written to `vaults/` as `<number>-<name>_<dd-mm-yyyy>.json`, with the number counting up. |
-| `BW_*_EXPORT_FORMAT` | `encrypted_json` (what `.env.example` sets), `json`, `csv` or `zip`. If the variable is missing, the engine falls back to plain `json`. **Use `encrypted_json`** for a password-protected export, and stay with the JSON formats, since the numbering and rotation assume `.json` file names. |
+| `BW_*_OUTPUT_FILENAME` | Base name of the export, e.g. `bitwarden_personal`. Required. The extension comes from `BW_*_EXPORT_FORMAT` (a trailing `.json`, `.csv` or `.zip` is ignored). Files are written to `vaults/` as `<number>-<name>_<dd-mm-yyyy>.<ext>`, with the number counting up. |
+| `BW_*_EXPORT_FORMAT` | `encrypted_json` (what `.env.example` sets), `json`, `csv` or `zip`. If the variable is missing, the engine falls back to plain `json`. Only `encrypted_json` is password-protected. The other formats are written as plaintext (the exporter prints a warning, and the container still encrypts them at rest). An unknown format fails immediately. Numbering and rotation follow the format's extension (`.json`, `.csv`, `.zip`). |
 | `BW_SERIALS_TO_KEEP` | How many exports to keep per vault. `0` keeps them all, and it's the default if unset (`.env.example` uses `5`). |
 | `BW_VAULTS_DIR` | Output folder, relative to the project. Defaults to `vaults`. |
 
@@ -355,7 +355,7 @@ The report shows the result of the run, the host, the duration of each task, the
 
 | Variable | Purpose |
 | :--- | :--- |
-| `BITWARDEN_*_PASSWORD` | Password that protects the exported JSON (used with `encrypted_json`). Choose anything. This is not your Bitwarden master password. The engine requires it for every configured vault. |
+| `BITWARDEN_*_PASSWORD` | Password that protects the exported JSON. Choose anything. This is not your Bitwarden master password. Required only when the vault's `EXPORT_FORMAT` is `encrypted_json`; for other formats it is ignored, with a warning. |
 | `FFS_PATH` | **Windows only.** Path to `FreeFileSync.exe`. Can be relative to the project root or absolute. |
 | `CONTINUE_ON_ERROR` | `true` to keep running the remaining tasks after one fails and report every failure. Defaults to `false` (stop at the first one) if unset; `.env.example` sets `true`. |
 | `EMAIL_ATTACH_LOGS` | Comma-separated patterns of files in `_logs/` to attach to the report (the newest match for each pattern). |
@@ -441,6 +441,37 @@ The engine's tasks can be run by name, or all at once with `run-all`:
 | `rsync-<name>` (Linux) | An rsync job from `rsync_jobs/`. |
 
 The supervisors run `run-all`. The engine only gets its credentials from the supervisor, so to run one task by hand, the variables from `.env` must already be in your environment.
+
+#### Running a single task by hand (Linux)
+
+Run it from the project root, with the container mounted, the folders linked and `.env` loaded into your shell. Don't copy `.env` into the project folder: that puts every secret on the host disk, which is what the container is there to prevent.
+
+```bash
+sudo -s                       # one root shell, so the loaded variables stay in it
+cd /path/to/ctrl_s_master
+
+# 1. Mount and link (what run.sh does)
+mkdir -p /mnt/secure_vaults
+veracrypt --text --pim=0 --keyfiles="" --protect-hidden=no ./vaults.hc /mnt/secure_vaults
+ln -sfn /mnt/secure_vaults/vaults vaults
+
+# 2. Load .env into this shell's memory
+set -a; source /mnt/secure_vaults/.env; set +a
+
+# 3. Run one task. --dry-run writes to a throwaway folder; drop it for a real export.
+venv/bin/python src/master_automation.py run-tasks export-personal --dry-run
+
+# 4. Clean up, in this order
+unlink vaults                 # removes the link only. Never `rm -r vaults/`, which would delete container data
+veracrypt --text --dismount ./vaults.hc
+exit
+```
+
+* The subcommand is `run-tasks`, followed by one or more task names from the table above.
+* A task name that doesn't exist is silently ignored and the run still reports success, so check the output for `### Starting Task:`.
+* Without `--dry-run`, a task acts on the real container: a Bitwarden export adds a numbered file to `vaults/` and may rotate out the oldest one.
+* Even a dry run updates `status.json` and `status_dashboard.md`.
+* The Bitwarden login state file is also inside `vaults/`, so the link has to exist even for a dry run.
 
 ---
 

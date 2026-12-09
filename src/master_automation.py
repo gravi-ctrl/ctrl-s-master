@@ -160,13 +160,13 @@ def raindrop_work(dry_run=False):
     success, out = run_command([RAINDROP_BACKUP_SCRIPT_PATH, 'work'], is_python_script=True)
     return "SUCCESS" if success else "FAILURE", out
 
+# The export password is only needed for encrypted_json, so bitwarden_exporter.py
+# validates it itself (based on the vault's EXPORT_FORMAT) instead of the engine.
 def export_personal(dry_run=False):
     print("\n" + "="*70); print("--- Task: Exporting Personal Vault ---")
     if not os.getenv("BW_PERSONAL_CLIENT_ID_UUID"):
         print("SKIP: Personal Vault not configured in .env")
         return "SKIPPED", ""
-    if not _check_env_vars(["BITWARDEN_PERSONAL_PASSWORD"]):
-        return "FAILURE", "Missing BITWARDEN_PERSONAL_PASSWORD"
     success, out = run_command([BW_EXPORT_SCRIPT_PATH, 'personal'], is_python_script=True)
     return "SUCCESS" if success else "FAILURE", out
 
@@ -175,8 +175,6 @@ def export_work(dry_run=False):
     if not os.getenv("BW_WORK_CLIENT_ID_UUID"):
         print("SKIP: Work Vault not configured in .env")
         return "SKIPPED", ""
-    if not _check_env_vars(["BITWARDEN_WORK_PASSWORD"]):
-        return "FAILURE", "Missing BITWARDEN_WORK_PASSWORD"
     success, out = run_command([BW_EXPORT_SCRIPT_PATH, 'work'], is_python_script=True)
     return "SUCCESS" if success else "FAILURE", out
 
