@@ -1,9 +1,9 @@
-![License](https://img.shields.io/badge/license-MIT-green?label=License)
-![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue?label=Platform)
-[![Code Quality & Tests](https://github.com/gravi-ctrl/ctrl-s-master/actions/workflows/ci.yml/badge.svg)](https://github.com/gravi-ctrl/ctrl-s-master/actions/workflows/ci.yml)
-
 # ctrl-s-master
 *Named after the universal shortcut for saving: CTRL + S.*
+
+[![Tests](https://img.shields.io/github/actions/workflow/status/gravi-ctrl/ctrl-s-master/ci.yml?branch=main&label=tests)](https://github.com/gravi-ctrl/ctrl-s-master/actions/workflows/ci.yml)
+![Platform: Linux and Windows](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
 This is my safety net for the accounts I can't afford to lose access to. It makes local, encrypted copies of my Bitwarden vaults and Raindrop bookmarks, syncs a few other key folders (2FA backups, documentation), and keeps all of it inside a container that is only open while the job runs. When something goes wrong, I get a message.
 
