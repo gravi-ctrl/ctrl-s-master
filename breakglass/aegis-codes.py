@@ -7,7 +7,8 @@ services (comma-separated). Supports TOTP, Steam Guard and HOTP entries.
 
 READ-ONLY GUARANTEE: the vault is opened for reading once and never written.
 There is no output flag, nothing is written to disk, and secrets are never
-printed. The only thing that ever leaves memory is the code you asked for.
+printed. The only thing that ever leaves memory is the code you asked for
+(at the --shell prompt, '| command' hands it to a command of your choosing).
 Core dumps are disabled (best effort, Unix) so a crash cannot write the
 decrypted vault to a core file.
 
@@ -31,6 +32,7 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import time
 import unicodedata
@@ -443,9 +445,26 @@ def display(chosen, live, with_preamble=True):
         show_once(chosen, with_preamble)
 
 
+def pipe_codes(entries, command):
+    """Send the bare current code(s) to a command's stdin instead of printing them."""
+    now = time.time()
+    codes = plain_codes(entries, now)
+    if not codes:
+        return
+    sh = os.environ.get("SHELL") if os.name != "nt" else None
+    result = subprocess.run(command, shell=True, executable=sh,
+                            input="\n".join(codes), text=True)
+    if result.returncode:
+        print(f"command failed (exit {result.returncode})", file=sys.stderr)
+        return
+    for e in entries:
+        name, _, timer, _ = fields(e, now, 0)
+        print(f"sent: {name}  {timer}", file=sys.stderr)
+
+
 def shell(entries, args):
     """Prompt loop: the vault is already decrypted, so no further passwords."""
-    print("Type services like -s. ? lists all. Enter, q or Ctrl+D quits.", file=sys.stderr)
+    print("Type services like -s, add | command to pipe. ? lists all. Enter, q or Ctrl+D quits.", file=sys.stderr)
     while True:
         query = ""
         try:
@@ -455,13 +474,19 @@ def shell(entries, args):
             if query in ("?", "list"):
                 list_entries(entries)
                 continue
+            query, bar, command = (s.strip() for s in query.partition("|"))
+            if bar and not command:
+                print("nothing after |", file=sys.stderr)
+                continue
             chosen = select(entries, query, args.all)
         except (KeyboardInterrupt, EOFError):
             print()
             if not query:  # interrupted at the prompt itself: leave
                 break
             continue  # interrupted inside a pick menu: back to the prompt
-        if chosen:
+        if chosen and command:
+            pipe_codes(chosen, command)
+        elif chosen:
             display(chosen, args.live, with_preamble=False)
 
 
@@ -482,7 +507,8 @@ def main():
         description="Read-only 2FA code viewer for an encrypted Aegis vault backup.",
         epilog="Several matches: pick by number (3 or 3,4,5), a = all, Enter = skip.\n"
                "At the -r prompt: ? lists entries, Enter/q quits, Ctrl+C stops a live view.\n"
-               "Never writes anything to disk. Codes rejected? Check this machine's clock.",
+               "Pipe at the prompt: github | clip (bare code only).\n"
+               "Writes nothing to disk itself. Codes rejected? Check this machine's clock.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("-i", "--input", required=True, metavar="VAULT",
